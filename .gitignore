@@ -1,0 +1,8 @@
+.vscode/
+node_modules/
+dist/
+# specs/
+# todo.md
+tmp/
+downloads/
+# tests/test_data/courses.json

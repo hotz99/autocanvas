@@ -1,0 +1,42 @@
+{
+  "name": "canvas-downloader",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "tsx src/index.tsx",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:token": "vitest run tests/token-store.test.ts",
+    "fetch:modules": "tsx scripts/fetchModules.ts",
+    "fetch:courses": "tsx scripts/fetchCourses.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@effect-atom/atom-react": "^0.4.1",
+    "@effect/language-service": "^0.57.1",
+    "@effect/platform": "^0.93.5",
+    "@effect/platform-node": "^0.102.0",
+    "@effect/schema": "^0.75.5",
+    "chalk": "^5.6.2",
+    "dotenv": "^17.2.3",
+    "effect": "^3.19.8",
+    "ink": "^6.5.1",
+    "ink-select-input": "^6.2.0",
+    "ink-spinner": "^5.0.0",
+    "ink-text-input": "^6.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@effect/vitest": "^0.19.4",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "vitest": "^2.1.4",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}
