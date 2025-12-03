@@ -1,15 +1,16 @@
-import { Context, Effect, Layer, Stream, Option, Chunk } from "effect";
-import { HttpClient, HttpClientRequest } from "@effect/platform";
+import { Context, Effect, Layer, Stream, Option, Chunk, Console } from "effect";
 import { ConfigService } from "./ConfigService";
 import { Course, Module, File as CanvasFile } from "../domain/Canvas";
 import { Schema } from "effect";
 import { TokenStore } from "./TokenStore";
+import { HttpClient, HttpClientRequest } from "@effect/platform";
 
 export class CanvasClient extends Context.Tag("CanvasClient")<
   CanvasClient,
   {
     // TODO why is getCourses a Stream ?
     readonly getCourses: Stream.Stream<Course, unknown>;
+
     readonly getModules: (courseId: number) => Stream.Stream<Module, unknown>;
     readonly getFile: (fileId: number) => Effect.Effect<CanvasFile, unknown>;
   }
@@ -17,18 +18,18 @@ export class CanvasClient extends Context.Tag("CanvasClient")<
 
 const ABSOLUTE_URL_REGEX = /^[a-z][a-z\d+\-.]*:\/\//i;
 
-export const applyBaseUrlIfRelative = (
-  request: HttpClientRequest.HttpClientRequest,
-  baseUrl: string
-) =>
-  ABSOLUTE_URL_REGEX.test(request.url)
-    ? request
-    : request.pipe(HttpClientRequest.prependUrl(baseUrl));
+// export const applyBaseUrlIfRelative = (
+//   request: HttpClientRequest.HttpClientRequest,
+//   baseUrl: string
+// ) =>
+//   ABSOLUTE_URL_REGEX.test(request.url)
+//     ? request
+//     : request.pipe(HttpClientRequest.prependUrl(baseUrl));
+
 
 export const CanvasClientLive = Layer.effect(
   CanvasClient,
   Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
     const configService = yield* ConfigService;
     const tokenStore = yield* TokenStore;
 
@@ -50,19 +51,14 @@ export const CanvasClientLive = Layer.effect(
       )
     );
 
-    const authenticatedClient = client.pipe(
-      HttpClient.mapRequestEffect((req) =>
-        Effect.gen(function* () {
-          const config = yield* getConfig;
-          const token = yield* getToken;
-          return applyBaseUrlIfRelative(req, config.baseUrl).pipe(
-            HttpClientRequest.setHeader("Authorization", `Bearer ${token}`)
-          );
-        })
-      )
-    );
+    // TODO fix token resolution
+    const token = yield* getToken
 
-    // Helper for pagination
+    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest(HttpClientRequest.setHeader(
+      "Authorization", `Bearer ${token}`
+    )));
+
+
     // TODO use Effect.defer ?
     const paginatedRequest = <A, I>(
       path: string,
@@ -70,7 +66,7 @@ export const CanvasClientLive = Layer.effect(
     ): Stream.Stream<A, unknown> => {
       return Stream.paginateChunkEffect(path, (currentPath) =>
         Effect.gen(function* () {
-          const response = yield* authenticatedClient.get(currentPath);
+          const response = yield* client.get(currentPath);
           const items = yield* response.json;
           const candidates = Array.isArray(items) ? items : [];
           const decodedItems = yield* Effect.forEach(candidates, (item) =>
@@ -97,19 +93,20 @@ export const CanvasClientLive = Layer.effect(
     };
 
 
+    // TODO resolve base url from config
     return CanvasClient.of({
       getCourses: paginatedRequest(
-        "/api/v1/courses?enrollment_type=student&include[]=term",
+        "https://canvas.maastrichtuniversity.nl/api/v1/courses?enrollment_type=student&include[]=term",
         Course
       ),
       getModules: (courseId: number) =>
         paginatedRequest(
-          `/api/v1/courses/${courseId}/modules?include[]=items&include[]=content_details`,
+          `https://canvas.maastrichtuniversity.nl/api/v1/courses/${courseId}/modules?include[]=items&include[]=content_details`,
           Module
         ),
       getFile: (fileId: number) =>
         Effect.gen(function* () {
-          const response = yield* authenticatedClient.get(`/api/v1/files/${fileId}`);
+          const response = yield* client.get(`https://canvas.maastrichtuniversity.nl/api/v1/files/${fileId}`);
           const json = yield* response.json;
           return yield* Schema.decodeUnknown(CanvasFile)(json);
         }),

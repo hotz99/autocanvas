@@ -1,5 +1,5 @@
 import { Atom } from "@effect-atom/atom-react"
-import { Effect, Option, Schema } from "effect"
+import { Console, Effect, Option, Schema } from "effect"
 import { ConfigService } from "../services/ConfigService"
 import { TokenStore } from "../services/TokenStore"
 import { runtime } from "./runtime"

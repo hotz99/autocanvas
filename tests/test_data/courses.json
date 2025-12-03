@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2025-12-02T07:34:40Z",
+  "generatedAt": "2025-12-02T17:57:42Z",
   "baseUrl": "https://canvas.maastrichtuniversity.nl",
   "courses": [
     {
@@ -57,7 +57,7 @@
     },
     {
       "id": 25839,
-      "name": "Block Chains (2025-2026-200-BCS3210)",
+      "name": "blockchains_nickname",
       "course_code": "BCS3210",
       "account_id": 76,
       "created_at": "2025-06-03T09:36:06Z",
@@ -92,6 +92,7 @@
         "ics": "https://canvas.maastrichtuniversity.nl/feeds/calendars/course_Q8vsXOZ47DYQ5sQjLSAjwM4djMgLeFXY3sMbF4LE.ics"
       },
       "time_zone": "Europe/Amsterdam",
+      "original_name": "Block Chains (2025-2026-200-BCS3210)",
       "blueprint": false,
       "template": false,
       "sis_course_id": "2025-2026-200-BCS3210",

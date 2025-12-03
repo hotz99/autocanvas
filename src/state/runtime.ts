@@ -1,31 +1,46 @@
 import { Atom } from "@effect-atom/atom-react"
-import { NodeFileSystem, NodeHttpClient, NodePath } from "@effect/platform-node"
-import { Effect, Layer } from "effect"
-import { CanvasClientLive } from "../services/CanvasClient"
+import { BunContext, BunFileSystem, BunPath } from "@effect/platform-bun"
+import { Config, Console, Effect, Layer, Option } from "effect"
+import { CanvasClient, CanvasClientLive } from "../services/CanvasClient"
 import { ConfigServiceLive } from "../services/ConfigService"
 import { DownloadManagerLive } from "../services/DownloadManager"
 import { TokenStore, TokenStoreLive } from "../services/TokenStore"
+import { FetchHttpClient, HttpClient } from "@effect/platform"
 
-const platformLayer = Layer.mergeAll(
-  NodeFileSystem.layer,
-  NodePath.layer,
-  NodeHttpClient.layer
-)
 
-const tokenLayer = TokenStoreLive
-const configLayer = ConfigServiceLive.pipe(Layer.provideMerge(platformLayer))
-const downloadLayer = DownloadManagerLive.pipe(Layer.provideMerge(platformLayer))
-const canvasLayer = CanvasClientLive.pipe(
-  Layer.provideMerge(platformLayer),
-  Layer.provideMerge(configLayer),
-  Layer.provideMerge(tokenLayer)
-)
+// export const servicesLayer = Layer.mergeAll(
+//   Layer.provide(ConfigServiceLive, Layer.merge(BunFileSystem.layer,
+//     BunPath.layer)),
+//   DownloadManagerLive,
+//   Layer.provide(CanvasClientLive, Layer.mergeAll(TokenStoreLive, ConfigServiceLive, FetchHttpClient.layer)),
+// ).pipe(
+//   Layer.tap(() =>
+//     Config.nonEmptyString("CANVAS_TOKEN").pipe(
+//       Effect.option,
+//       Effect.flatMap(Option.match({
+//         onNone: () => Effect.void,
+//         onSome: (token) =>
+//           Effect.gen(function* () {
+//             const store = yield* TokenStore
+//             yield* store.setToken(token)
+//           })
+//       })),
+//     ).pipe(Layer.provide(TokenStoreLive))
+//   ),
+//   Layer.provide(BunContext.layer),
+//   Layer.provide(FetchHttpClient.layer)
+// )
+//
+// export const runtime = Atom.runtime(servicesLayer)
 
-export const servicesLayer = Layer.mergeAll(
-  tokenLayer,
-  configLayer,
-  downloadLayer,
-  canvasLayer
+const servicesLayer = Layer.mergeAll(
+  TokenStoreLive,
+  Layer.provide(ConfigServiceLive, Layer.merge(BunFileSystem.layer, BunPath.layer)),
+  DownloadManagerLive,
+  Layer.provide(CanvasClientLive, Layer.mergeAll(TokenStoreLive, ConfigServiceLive, FetchHttpClient.layer)),
+).pipe(
+  Layer.provide(BunContext.layer),
+  Layer.provide(FetchHttpClient.layer)
 )
 
 /**
@@ -33,18 +48,3 @@ export const servicesLayer = Layer.mergeAll(
  * UI state modules should import this instead of creating their own runtime instances.
  */
 export const runtime = Atom.runtime(servicesLayer)
-
-export const registerGlobalRuntime = () => {
-  Atom.runtime.addGlobalLayer(servicesLayer)
-}
-
-export const loadTokenFromEnv = Effect.gen(function* () {
-  const tokenStore = yield* TokenStore
-
-  const envToken = process.env.CANVAS_TOKEN
-  if (envToken) {
-    yield* tokenStore.setToken(envToken)
-  }
-})
-
-export { tokenLayer }

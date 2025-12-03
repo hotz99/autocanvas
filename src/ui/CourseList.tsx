@@ -16,10 +16,8 @@ export const CourseList: React.FC<CourseListProps> = ({ onSelectCourse }) => {
   const coursesResult = useAtomValue(coursesResultAtom)
   const { stdout } = useStdout()
 
-  if (stdout) console.log("TERMINAL HEIGHT: ", stdout!.rows);
-
   const terminalHeight = stdout?.rows ?? 24
-  const listLimit = Math.max(3, terminalHeight - 18)
+  const listLimit = Math.max(3, terminalHeight - 6)
 
   return Result.match(coursesResult, {
     onInitial: () => (

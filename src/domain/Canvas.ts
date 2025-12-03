@@ -77,7 +77,7 @@ export class ModuleItem extends Schema.Class<ModuleItem>("ModuleItem")({
 
 export class Module extends Schema.Class<Module>("Module")({
   id: Schema.Number,
-  workflow_state: ModuleWorkflowState,
+  workflow_state: Schema.optional(ModuleWorkflowState),
   position: Schema.Number,
   name: Schema.String,
   unlock_at: Schema.optional(NullOrString),

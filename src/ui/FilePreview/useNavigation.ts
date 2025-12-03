@@ -37,12 +37,12 @@ export const useNavigation = ({
         return
       }
 
-      if (key.upArrow) {
+      if (key.upArrow || input === 'k') {
         setFocusedIndex((prev) => Math.max(0, prev - 1))
         return
       }
 
-      if (key.downArrow) {
+      if (key.downArrow || input === 'j') {
         setFocusedIndex((prev) => Math.min(rows.length - 1, prev + 1))
         return
       }

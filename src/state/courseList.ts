@@ -1,37 +1,27 @@
 import { Atom, Result } from "@effect-atom/atom-react"
-import { Chunk, Effect, Stream } from "effect"
+import { Chunk, Data, Effect, Stream } from "effect"
 import { Course } from "../domain/Canvas"
 import { CanvasClient } from "../services/CanvasClient"
 import { runtime } from "./runtime"
 
 export interface AcademicYearPredicate {
   readonly label: string
-  readonly tokens: ReadonlyArray<string>
 }
 
-// our uni's format for `course.term.name` is eg. `"2024_500 Period 5"`
-const UNI_TERM_TOKEN_REGEX = /20\d{2}(?:\s*[-_/]\s*(?:20)?\d{2,4})?/g
+export const makeAcademicYearPredicate = (label: string): AcademicYearPredicate => ({ label })
 
 export const computeAcademicYearFilter = (): AcademicYearPredicate => {
   const now = new Date()
   const currentYear = now.getFullYear()
-  const normalizedLabel =
+  const label =
     now.getMonth() >= 6
       ? `${currentYear}-${currentYear + 1}`
       : `${currentYear - 1}-${currentYear}`
-  const tokens = new Set<string>([
-    normalizedLabel,
-    currentYear.toString(),
-    (currentYear - 1).toString(),
-    (currentYear + 1).toString()
-  ])
-  return {
-    label: normalizedLabel,
-    tokens: Array.from(tokens).map((token) => token.toLowerCase())
-  }
+  return makeAcademicYearPredicate(label)
 }
 
 export const matchesAcademicYear = (course: Course, predicate: AcademicYearPredicate) => {
+  // TODO only `course.name` seems valid as a candidate field, should be safe to discard remaining
   const candidateFields = [course.sis_course_id, course.name, course.term?.name]
   const hasMetadata = candidateFields.some((field) => typeof field === "string" && field.length > 0)
 
@@ -63,24 +53,30 @@ export const filterCoursesByAcademicYear = (
 
 export const academicYearAtom = Atom.make(computeAcademicYearFilter).pipe(Atom.keepAlive)
 
+class LoadCoursesError extends Data.TaggedError("LoadCoursesError")<{
+  message: string
+}> { }
+
+
 export const coursesResultAtom = runtime.atom((get) => {
   const academicYear = get(academicYearAtom)
 
-  const loadCourses = Effect.gen(function* () {
-    const canvasClient = yield* CanvasClient
+  const loadCourses =
+    Effect.gen(function* () {
+      const canvasClient = yield* CanvasClient
 
-    const courses = yield* canvasClient.getCourses.pipe(
-      Stream.filter((course) => matchesAcademicYear(course, academicYear)),
-      Stream.runCollect,
-      Effect.map((chunk) => Chunk.toReadonlyArray(chunk) as readonly Course[])
+      return yield* canvasClient.getCourses.pipe(
+        Stream.filter(c => matchesAcademicYear(c, academicYear)),
+        Stream.runCollect,
+        Effect.map(chunk => Chunk.toReadonlyArray(chunk))
+      )
+    }).pipe(
+      Effect.mapError((e) =>
+        new LoadCoursesError({
+          message: e instanceof Error ? e.message : String(e)
+        })
+      )
     )
-
-    return courses
-  }).pipe(
-    Effect.catchAll((error) =>
-      Effect.fail(error instanceof Error ? error : new Error(String(error)))
-    )
-  )
 
   return loadCourses
 }).pipe(Atom.keepAlive)

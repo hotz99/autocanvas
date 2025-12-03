@@ -3,15 +3,14 @@ import { useAtom, useAtomSet } from "@effect-atom/atom-react"
 import { Box, Text, useInput } from "ink"
 import Spinner from "ink-spinner"
 import chalk from "chalk"
-import { Option } from "effect"
+import { Effect, Option } from "effect"
 import { Course } from "../domain/Canvas"
-import { DownloadTask, DownloadTaskFailure, ProgressUpdate } from "../services/DownloadManager"
+import { DownloadTask, ProgressUpdate } from "../services/DownloadManager"
 import { DownloadRequest, FilePreview } from "./FilePreview/FilePreview"
 import {
   DownloadQueueEntry,
   downloadFilesAtom,
   errorAtom as courseErrorAtom,
-  failedDownloadsAtom,
   progressAtom,
   queueAtom,
   viewStateAtom
@@ -28,7 +27,8 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
   const runDownloadFiles = useAtomSet(downloadFilesAtom, { mode: "promise" })
   const [viewState, setViewState] = useAtom(viewStateAtom(course.id))
   const [progress, setProgress] = useAtom(progressAtom(course.id))
-  const [failedDownloads, setFailedDownloads] = useAtom(failedDownloadsAtom(course.id))
+  // TODO setting failed downloads should be done in state, not UI
+  // const [failedDownloads, setFailedDownloads] = useAtom(failedDownloadsAtom(course.id))
   const [error, setError] = useAtom(courseErrorAtom(course.id))
   const [queue, setQueue] = useAtom(queueAtom(course.id))
 
@@ -50,7 +50,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
       }))
     )
     setProgress({})
-    setFailedDownloads([])
+    // setFailedDownloads([])
     setError(Option.none())
     setViewState("DOWNLOADING")
 
@@ -73,12 +73,14 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
 
     runDownloadFiles({
       tasks,
-      onProgress: (update) => {
+      onProgress: (update) => Effect.gen(function* () {
         setProgress((prev) => ({ ...prev, [update.fileId]: update }))
-      }
+        // TODO remove this sleep
+        yield* Effect.sleep("1000 millis")
+      })
     })
       .then((summary) => {
-        setFailedDownloads(summary.failed)
+        // setFailedDownloads(summary)
         setViewState("DONE")
       })
       .catch((err) => {
@@ -157,18 +159,18 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
           </Text>
         </Box>
       ))}
-      {failedDownloads.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
-          <Text color="red" bold>
-            Failed downloads ({failedDownloads.length}):
-          </Text>
-          {failedDownloads.map((failure) => (
-            <Text key={`${failure.task.fileId}-${failure.error}`} color="red">
-              {failure.task.destinationPath}: {failure.error}
-            </Text>
-          ))}
-        </Box>
-      )}
+      {/* {failedDownloads.length > 0 && ( */}
+      {/*   <Box flexDirection="column" marginTop={1}> */}
+      {/*     <Text color="red" bold> */}
+      {/*       Failed downloads ({failedDownloads.length}): */}
+      {/*     </Text> */}
+      {/*     {failedDownloads.map((failure) => ( */}
+      {/*       <Text key={`${failure.task.fileId}-${failure.error}`} color="red"> */}
+      {/*         {failure.task.destinationPath}: {failure.error} */}
+      {/*       </Text> */}
+      {/*     ))} */}
+      {/*   </Box> */}
+      {/* )} */}
       {Option.match(error, {
         onNone: () => null,
         onSome: (message) => (

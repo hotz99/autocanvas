@@ -146,6 +146,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ course, onBack, onRequ
         finalName: renameMap[file.id] ?? file.originalName
       }))
     )
+
     if (files.length === 0) return
     onRequestDownload({ files })
   }

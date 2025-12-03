@@ -1,7 +1,9 @@
-import { Context, Effect, Layer, Schedule } from "effect"
+import { Console, Context, Effect, Layer, Schedule, Data } from "effect"
 import { HttpClient } from "@effect/platform"
 import { FileSystem, Path } from "@effect/platform"
 import { Stream } from "effect"
+
+const NUM_CONCURRENT_DOWNLOADS = 5
 
 export interface DownloadTask {
   url: string
@@ -15,14 +17,7 @@ export interface ProgressUpdate {
   totalBytes: number
 }
 
-export interface DownloadTaskFailure {
-  task: DownloadTask
-  error: string
-}
-
-export interface DownloadSummary {
-  failed: DownloadTaskFailure[]
-}
+class DownloadError extends Data.TaggedError("DownloadError")<{ message: string }> { }
 
 export class DownloadManager extends Context.Tag("DownloadManager")<
   DownloadManager,
@@ -30,7 +25,7 @@ export class DownloadManager extends Context.Tag("DownloadManager")<
     readonly downloadFiles: (
       tasks: DownloadTask[],
       onProgress: (update: ProgressUpdate) => Effect.Effect<void>
-    ) => Effect.Effect<DownloadSummary, never>
+    ) => Effect.Effect<DownloadTask[], DownloadError>
   }
 >() { }
 
@@ -51,51 +46,35 @@ export const DownloadManagerLive = Layer.effect(
         yield* fs.makeDirectory(dir, { recursive: true })
 
         const response = yield* client.get(task.url)
+        // TODO schema.decode() here instead ?
         const totalBytes = Number(response.headers["content-length"] || 0)
 
         let bytesWritten = 0
         yield* response.stream.pipe(
-          Stream.tap((chunk) => {
-            bytesWritten += chunk.length
-            return onProgress({
-              fileId: task.fileId,
-              bytesWritten,
-              totalBytes
-            })
-          }),
+          Stream.tap((chunk) => Effect.gen(function* () {
+            bytesWritten += chunk.length;
+            return yield* onProgress({ fileId: task.fileId, bytesWritten, totalBytes });
+          })),
           Stream.run(fs.sink(task.destinationPath))
         )
       })
 
       return effect.pipe(
         Effect.retry(retrySchedule),
-        Effect.map(() => ({ type: "success" as const, task })),
-        Effect.catchAll((error) =>
-          Effect.succeed({
-            type: "failure" as const,
-            failure: {
-              task,
-              error: error instanceof Error ? error.message : String(error)
-            }
-          })
-        )
+        // TODO whats the point of this map() ?
+        Effect.map(() => task),
+        Effect.mapError((e) => new DownloadError({
+          message: e instanceof Error ? e.message : String(e)
+        }))
       )
     }
 
-    type DownloadResult = { type: "success"; task: DownloadTask } | { type: "failure"; failure: DownloadTaskFailure }
 
     const downloadFiles = (
       tasks: DownloadTask[],
       onProgress: (update: ProgressUpdate) => Effect.Effect<void>
     ) =>
-      Effect.forEach(tasks, (task) => downloadSingle(task, onProgress), { concurrency: 5 }).pipe(
-        Effect.map((results) => {
-          const failed = results
-            .filter((result): result is { type: "failure"; failure: DownloadTaskFailure } => result.type === "failure")
-            .map((result) => result.failure)
-          return { failed }
-        })
-      )
+      Effect.forEach(tasks, (task) => downloadSingle(task, onProgress), { concurrency: NUM_CONCURRENT_DOWNLOADS })
 
     return {
       downloadFiles

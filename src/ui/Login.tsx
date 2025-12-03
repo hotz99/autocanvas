@@ -50,14 +50,16 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const handleSubmit = () => {
     if (loading) return
 
+
+    // TODO use effect errors here ?
     submitLogin()
       .then((result) => {
         if (result) {
           onLogin()
         }
       })
-      .catch(() => {
-        // Errors surface via errorAtom
+      .catch((err) => {
+        console.log(err)
       })
   }
 
