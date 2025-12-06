@@ -1,8 +1,9 @@
+.DS_Store
 .vscode/
 node_modules/
 dist/
-# specs/
-# todo.md
+specs/
+todo.md
 tmp/
 downloads/
-# tests/test_data/courses.json
+tests/test_data/

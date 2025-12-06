@@ -62,9 +62,13 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
           if (url.length === 0) {
             return
           }
+          // TODO `tasks: DownloadTask[]` serves for communicating
+          // metadata from UI to atom-state
+          // should instead flow the opposite direction ?
           tasks.push({
             url,
-            destinationPath: `./CanvasDownloads/${sanitizeName(course.name)}/${sanitizeName(file.moduleName)}/${sanitizeName(finalName)}`,
+            // TODO resolve path from config
+            destinationPath: `./downloads/${sanitizeName(course.name)}/${sanitizeName(file.moduleName)}/${sanitizeName(finalName)}`,
             fileId: file.id
           })
         }
@@ -79,6 +83,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
         yield* Effect.sleep("1000 millis")
       })
     })
+      // TODO can we replace then/catch with Effect alternative ?
       .then((summary) => {
         // setFailedDownloads(summary)
         setViewState("DONE")
@@ -93,6 +98,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
     return <FilePreview course={course} onBack={onBack} onRequestDownload={handleDownloadRequest} />
   }
 
+  // TODO should these be moved to effect service ? or at least utils mmodule
   const getEffectiveTotalBytes = (entry: DownloadQueueEntry, update: Option.Option<ProgressUpdate>) =>
     Option.match(update, {
       onNone: () => null,
@@ -159,6 +165,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
           </Text>
         </Box>
       ))}
+      {/* TODO enable failedDownloads */}
       {/* {failedDownloads.length > 0 && ( */}
       {/*   <Box flexDirection="column" marginTop={1}> */}
       {/*     <Text color="red" bold> */}

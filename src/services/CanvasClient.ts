@@ -18,20 +18,35 @@ export class CanvasClient extends Context.Tag("CanvasClient")<
 
 const ABSOLUTE_URL_REGEX = /^[a-z][a-z\d+\-.]*:\/\//i;
 
-// export const applyBaseUrlIfRelative = (
-//   request: HttpClientRequest.HttpClientRequest,
-//   baseUrl: string
-// ) =>
-//   ABSOLUTE_URL_REGEX.test(request.url)
-//     ? request
-//     : request.pipe(HttpClientRequest.prependUrl(baseUrl));
+
+// helpers
+
+export const applyBaseUrlIfRelative = (
+  request: HttpClientRequest.HttpClientRequest,
+  baseUrl: string
+) =>
+  ABSOLUTE_URL_REGEX.test(request.url)
+    ? request
+    : request.pipe(HttpClientRequest.prependUrl(baseUrl));
+
+export const resolveNextUrl = (
+  linkHeader: string | undefined | null
+): Option.Option<string> => {
+  if (!linkHeader) return Option.none();
+  const links = linkHeader.split(",");
+  const nextLink = links.find((link) => link.includes('rel="next"'));
+  if (!nextLink) return Option.none();
+  const match = nextLink.match(/<([^>]+)>/);
+  return match ? Option.some(match[1]) : Option.none();
+};
 
 
 export const CanvasClientLive = Layer.effect(
   CanvasClient,
   Effect.gen(function* () {
-    const configService = yield* ConfigService;
-    const tokenStore = yield* TokenStore;
+    const configService = yield* ConfigService
+    const tokenStore = yield* TokenStore
+    const http = yield* HttpClient.HttpClient
 
     const getConfig = configService.load.pipe(
       Effect.flatMap(
@@ -40,7 +55,7 @@ export const CanvasClientLive = Layer.effect(
           onSome: Effect.succeed,
         })
       )
-    );
+    )
 
     const getToken = tokenStore.getToken.pipe(
       Effect.flatMap(
@@ -49,67 +64,57 @@ export const CanvasClientLive = Layer.effect(
           onSome: Effect.succeed,
         })
       )
-    );
+    )
 
-    // TODO fix token resolution
-    const token = yield* getToken
+    // request-time token resolution
+    const authed = (req: HttpClientRequest.HttpClientRequest) =>
+      Effect.gen(function* () {
+        const token = yield* getToken
+        const withAuth = HttpClientRequest.setHeader(
+          "Authorization", `Bearer ${token}`
+        )(req)
+        return yield* http.execute(withAuth)
+      })
 
-    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest(HttpClientRequest.setHeader(
-      "Authorization", `Bearer ${token}`
-    )));
-
-
-    // TODO use Effect.defer ?
+    // TODO can we move this out the layer as an internal function ? seems difficult due to the deps
     const paginatedRequest = <A, I>(
       path: string,
       schema: Schema.Schema<A, I>
-    ): Stream.Stream<A, unknown> => {
-      return Stream.paginateChunkEffect(path, (currentPath) =>
+    ) =>
+      Stream.paginateChunkEffect(path, current =>
         Effect.gen(function* () {
-          const response = yield* client.get(currentPath);
-          const items = yield* response.json;
-          const candidates = Array.isArray(items) ? items : [];
-          const decodedItems = yield* Effect.forEach(candidates, (item) =>
-            Schema.decodeUnknown(schema)(item)
-          );
+          const response = yield* authed(HttpClientRequest.get(current))
+          const items = yield* response.json.pipe(
+            Effect.flatMap(Schema.decodeUnknown(Schema.Array(schema)))
+          )
 
-          const linkHeader = response.headers["link"] as string | undefined;
-          const nextUrl = parseNextUrl(linkHeader);
-
-          return [Chunk.fromIterable(decodedItems), nextUrl] as const;
+          // https://developerdocs.instructure.com/services/canvas/basics/file.pagination
+          return [Chunk.fromIterable(items), resolveNextUrl(response.headers["link"])]
         })
-      );
-    };
+      )
 
-    const parseNextUrl = (
-      linkHeader: string | undefined | null
-    ): Option.Option<string> => {
-      if (!linkHeader) return Option.none();
-      const links = linkHeader.split(",");
-      const nextLink = links.find((link) => link.includes('rel="next"'));
-      if (!nextLink) return Option.none();
-      const match = nextLink.match(/<([^>]+)>/);
-      return match ? Option.some(match[1]) : Option.none();
-    };
-
-
-    // TODO resolve base url from config
     return CanvasClient.of({
       getCourses: paginatedRequest(
         "https://canvas.maastrichtuniversity.nl/api/v1/courses?enrollment_type=student&include[]=term",
         Course
       ),
+
       getModules: (courseId: number) =>
         paginatedRequest(
           `https://canvas.maastrichtuniversity.nl/api/v1/courses/${courseId}/modules?include[]=items&include[]=content_details`,
           Module
         ),
+
       getFile: (fileId: number) =>
         Effect.gen(function* () {
-          const response = yield* client.get(`https://canvas.maastrichtuniversity.nl/api/v1/files/${fileId}`);
-          const json = yield* response.json;
-          return yield* Schema.decodeUnknown(CanvasFile)(json);
+          const response = yield* authed(
+            HttpClientRequest.get(
+              `https://canvas.maastrichtuniversity.nl/api/v1/files/${fileId}`
+            )
+          )
+          const json = yield* response.json
+          return yield* Schema.decodeUnknown(CanvasFile)(json)
         }),
-    });
+    })
   })
-);
+)

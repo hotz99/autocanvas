@@ -1,7 +1,9 @@
 import { Schema } from "effect"
 
+
 const NullOrString = Schema.NullOr(Schema.String)
 
+// TODO why Schema.Class instead of Schema.Struct ?
 export class Term extends Schema.Class<Term>("Term")({
   id: Schema.Number,
   name: Schema.String

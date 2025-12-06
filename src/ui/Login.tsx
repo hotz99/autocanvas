@@ -1,4 +1,5 @@
 import React from "react"
+import { Option } from "effect"
 import { useAtom, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Box, Text, useInput } from "ink"
 import TextInput from "ink-text-input"
@@ -21,7 +22,7 @@ interface LoginProps {
 
 export const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [baseUrl, setBaseUrl] = useAtom(baseUrlAtom)
-  const [token, setToken] = useAtom(tokenAtom)
+  const [tokenOption, setTokenOption] = useAtom(tokenAtom)
   const [focusIndex, setFocusIndex] = useAtom(focusIndexAtom)
   const [loading] = useAtom(loadingAtom)
   const [error] = useAtom(errorAtom)
@@ -102,11 +103,15 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
         <Box>
           <Text color={focusIndex === safeTokenIndex ? "green" : "white"}>Token: </Text>
           <TextInput
-            value={token}
-            onChange={setToken}
+            value={Option.match(tokenOption,
+              {
+                onNone: () => "",
+                onSome: (token) => token
+              })}
+            onChange={(newToken) => setTokenOption(Option.some(newToken))}
             focus={focusIndex === safeTokenIndex}
             mask="*"
-            placeholder="reads CANVAS_TOKEN from .env by default"
+            placeholder="reads saved config token (or CANVAS_TOKEN env)"
           />
         </Box>
       </Box>
@@ -115,11 +120,11 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
         <Text color={focusIndex === safeSubmitIndex ? "blue" : "grey"}>{submitLabel}</Text>
       </Box>
 
-      {error && (
+      {Option.isSome(error) &&
         <Box marginTop={1}>
-          <Text color="red">Error: {error}</Text>
+          <Text color="red">Error: {error.value}</Text>
         </Box>
-      )}
+      }
     </Box>
   )
 }

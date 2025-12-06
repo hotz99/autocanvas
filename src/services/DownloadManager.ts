@@ -5,12 +5,14 @@ import { Stream } from "effect"
 
 const NUM_CONCURRENT_DOWNLOADS = 5
 
+// UI uses this to provide details when calling downloadFilesAtom
 export interface DownloadTask {
   url: string
   destinationPath: string
   fileId: number
 }
 
+// downloadFilesAtom propagates this to UI via update callback fn (a param of downloadFiles service method)
 export interface ProgressUpdate {
   fileId: number
   bytesWritten: number
@@ -32,6 +34,8 @@ export class DownloadManager extends Context.Tag("DownloadManager")<
 export const DownloadManagerLive = Layer.effect(
   DownloadManager,
   Effect.gen(function* () {
+    // TODO client must have access to the access token from .env atp
+    // should we encode this constraint on the below dependency somehow ? eg `yield* OurAuthedClient`
     const client = yield* HttpClient.HttpClient
     const fs = yield* FileSystem.FileSystem
     const pathService = yield* Path.Path
