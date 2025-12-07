@@ -49,7 +49,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
   const viewState = useAtomValue(viewStateAtom(course.id))
   const taskIds = useAtomValue(courseTaskIdsAtom(course.id))
   const error = useAtomValue(courseErrorAtom(course.id))
-  const { totalFiles, finished } = useAtomValue(downloadStatsAtom(course.id))
+  const { finishedFilesCount, totalFilesCount } = useAtomValue(downloadStatsAtom(course.id))
   const failedDownloads = useAtomValue(failedDownloadsAtom(course.id))
 
   useInput((_, key) => {
@@ -58,6 +58,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
     }
   })
 
+  // TODO avoid opaque interface `DownloadRequest` how ?
   const handleDownloadRequest = (request: DownloadRequest) => {
     void runDownloadFiles({
       courseId: course.id,
@@ -78,12 +79,12 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
       </Text>
       {viewState === "DOWNLOADING" && (
         <Text color="yellow">
-          <Spinner type="dots" /> Downloading files ({finished}/{totalFiles})
+          <Spinner type="dots" /> Downloading files ({finishedFilesCount}/{totalFilesCount})
         </Text>
       )}
       {viewState === "DONE" && (
         <Text color="green" bold>
-          ✓ Downloads finished ({finished}/{totalFiles}) — Press Esc to go back.
+          ✓ Downloads finished ({finishedFilesCount}/{totalFilesCount}) — Press Esc to go back.
         </Text>
       )}
       {taskIds.slice(0, 10).map((fileId) => (

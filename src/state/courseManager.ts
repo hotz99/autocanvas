@@ -1,7 +1,7 @@
 import { Atom } from "@effect-atom/atom-react"
 import { Option, Effect } from "effect"
 import { DownloadManager, DownloadTask, ProgressUpdate } from "../services/DownloadManager"
-import { DownloadRequest } from "../downloads/types"
+import { DownloadRequest, DownloadRequestFile } from "../downloads/types"
 import { runtime } from "./runtime"
 
 
@@ -14,7 +14,8 @@ export type ViewState = "PREVIEW" | "DOWNLOADING" | "DONE"
 export interface DownloadFilesArgs {
   readonly courseId: number
   readonly courseName: string
-  readonly request: DownloadRequest
+  // readonly request: DownloadRequest
+  readonly request: { readonly files: ReadonlyArray<DownloadRequestFile> }
 }
 
 export interface DownloadQueueEntry {
@@ -55,64 +56,54 @@ export const buildDestinationPath = (courseName: string, moduleName: string, fil
 
 const getEffectiveTotalBytes = (
   entry: DownloadQueueEntry,
-  update: Option.Option<ProgressUpdate>
-): Option.Option<number> =>
-  Option.match(update, {
-    onNone: () => Option.none(),
-    onSome: (value) => {
-      if (value.totalBytes > 0) {
-        return Option.some(value.totalBytes)
-      }
-      const fallbackSize = Option.match(entry.fileSize, {
-        onNone: () => Option.none<number>(),
-        onSome: (bytes) => (bytes > 0 ? Option.some(bytes) : Option.none<number>())
-      })
-      if (Option.isSome(fallbackSize)) {
-        return fallbackSize
-      }
-      return Option.none<number>()
-    }
-  })
+  update: ProgressUpdate
+): Option.Option<number> => {
+  if (update.totalBytes > 0) {
+    return Option.some(update.totalBytes)
+  }
 
-const computePercent = (entry: DownloadQueueEntry, update: Option.Option<ProgressUpdate>): Option.Option<number> =>
-  Option.match(update, {
-    onNone: () => Option.none(),
-    onSome: (value) =>
-      Option.flatMap(getEffectiveTotalBytes(entry, update), (total) => {
-        if (total <= 0) {
-          return Option.none()
-        }
-        const ratio = Math.min(value.bytesWritten / total, 1)
-        return Option.some(Math.floor(ratio * 100))
-      })
-  })
+  // TODO test the below
+  // return Option.filter(entry.fileSize, (bytes) => bytes > 0)
+  // If entry.fileSize is Some(1024) -> returns Some(1024)
+  // If entry.fileSize is Some(0)    -> returns None()
+  // If entry.fileSize is None()    -> returns None()
+
+  return Option.flatMap(entry.fileSize, (bytes) =>
+    bytes > 0 ? Option.some(bytes) : Option.none()
+  )
+}
 
 // ============================================================================
 // ATOMS
 // ============================================================================
 
+// TODO vet the below fn names
+// These atoms drive the UI state. They use the Atom.family pattern to create 
+// a unique state instance for each courseId or fileId, respectively.
+// 
+// To enforce **read-only semantics** in consuming components, use the library's
+// specific hook for value-only retrieval (e.g., `useAtomValue` or `useAtomGet`) 
+// instead of hooks like `useAtom` or `useAtomSet`, which expose state mutation functions.
 
 // NOTE: we currently support concurrent downloads under a single course; not multiple courses
-// however, we  keep the per-course atom family (even though only one course runs at a time)
+// however, we  keep the per-course atom family (even though only one course runs at a time); keyed by `courseId` 
 // preserves state when switching away and back, and enables future multi-course concurrency 
 
 // `courseId` is unused in the lambda bodies, this is itentional
-// we want paritioned error states/channels, keyed by `courseId`
+// we want partitioned error states/channels, keyed by `courseId`
 // ie. `errorAtom(n)` & `errorAtom(n+1)` are separate error channels, each starting at `Option.none`
-export const viewStateAtom = Atom.family((courseId: number) => Atom.make<ViewState>("PREVIEW"))
 
 export const errorAtom = Atom.family((courseId: number) =>
   Atom.make<Option.Option<string>>(Option.none())
 )
-
+export const viewStateAtom = Atom.family((courseId: number) => Atom.make<ViewState>("PREVIEW"))
 export const courseTaskIdsAtom = Atom.family((courseId: number) => Atom.make<ReadonlyArray<number>>([]))
-
 export const downloadTaskAtom = Atom.family((fileId: number) =>
   // TODO Option<T> instead ?
   Atom.make<DownloadTaskState | undefined>(undefined)
 )
 
-// `Atom.make` is the ctor for the atom family (key-value map) values (atom references) 
+// `Atom.make` is the ctor for the atom family map (courseId -> atomRef) 
 //its initializer uses `get: Atom.Context...` to derive state from `courseTaskIdsAtom(courseId)`
 export const failedDownloadsAtom = Atom.family((courseId: number) =>
   Atom.make((get): ReadonlyArray<DownloadTaskFailure> => {
@@ -123,10 +114,12 @@ export const failedDownloadsAtom = Atom.family((courseId: number) =>
       if (!task || task.status !== "FAILED") {
         continue
       }
+
       const reason = Option.match(task.error, {
         onNone: () => "Unknown error",
         onSome: (message) => message
       })
+
       failures.push({
         fileId: task.fileId,
         fileName: task.finalName,
@@ -140,19 +133,20 @@ export const failedDownloadsAtom = Atom.family((courseId: number) =>
 export const downloadStatsAtom = Atom.family((courseId: number) =>
   Atom.make((get) => {
     const ids = get(courseTaskIdsAtom(courseId))
-    const finished = ids.reduce((count, fileId) => {
+    const finishedFilesCount = ids.reduce((count, fileId) => {
       const task = get(downloadTaskAtom(fileId))
       return task && task.status === "DONE" ? count + 1 : count
     }, 0)
 
     return {
-      totalFiles: ids.length,
-      finished
+      finishedFilesCount,
+      totalFilesCount: ids.length,
     }
   })
 )
 
 
+// TODO this should be `Schema.make` ctor
 const createTaskState = (
   courseId: number,
   courseName: string,
@@ -176,6 +170,7 @@ export const downloadFilesAtom = runtime.fn<DownloadFilesArgs>()((args) =>
 
     const formatError = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+    // --- validate & insert new `taskId`s into task atom for state management ---
     const downloadTasks: DownloadTask[] = []
     const taskIds: number[] = []
 
@@ -193,6 +188,8 @@ export const downloadFilesAtom = runtime.fn<DownloadFilesArgs>()((args) =>
       const taskState = createTaskState(args.courseId, args.courseName, queueEntry)
       yield* Atom.set(downloadTaskAtom(file.id), taskState)
 
+      // initially, we wanted to remove this validation by encoding `url` as mandatory in our internal entities
+      // but UI flows/tests rely on `Option.none` to display “missing URL” states
       const url = Option.getOrElse(file.url, () => "")
       if (!url) {
         yield* Atom.set(downloadTaskAtom(file.id), {
@@ -212,41 +209,53 @@ export const downloadFilesAtom = runtime.fn<DownloadFilesArgs>()((args) =>
 
     yield* Atom.set(taskIdsRef, taskIds)
     yield* Atom.set(errorRef, Option.none())
+    // --- END ---
 
+
+    // short-circuit when nothing is enqueued after validation
     if (downloadTasks.length === 0) {
       yield* Atom.set(viewStateRef, "DONE")
       return [] as DownloadTask[]
     }
 
+    // --- begin downloading ---
     yield* Atom.set(viewStateRef, "DOWNLOADING")
 
     const downloadManager = yield* DownloadManager
     return yield* downloadManager.downloadFiles(
       downloadTasks,
-      (update) =>
+      // progress callback fn
+      // updates each file’s task atom whenever download manager reports progress
+      (update: ProgressUpdate) =>
         Effect.gen(function* () {
-          const task = yield* Atom.get(downloadTaskAtom(update.fileId))
-          if (!task) {
+          const taskAtomValue = yield* Atom.get(downloadTaskAtom(update.fileId))
+
+          // TODO do we need this check ?
+          if (!taskAtomValue) {
             return
           }
-          const totalBytes = getEffectiveTotalBytes(task, Option.some(update))
-          const percent = computePercent(task, Option.some(update))
-          const nextProgress = Option.isSome(percent) ? percent : task.progress
-          const nextTotalBytes = Option.isSome(totalBytes) ? totalBytes : task.totalBytes
-          let nextStatus: DownloadTaskStatus = task.status
-          if (nextStatus !== "FAILED") {
-            if (Option.isSome(percent) && percent.value >= 100) {
-              nextStatus = "DONE"
-            } else if (task.status === "PENDING" || task.status === "DOWNLOADING") {
-              nextStatus = "DOWNLOADING"
-            }
-          }
+
+          // below returns `Option.none` when:
+          // - HTTP response lacks a Content-Length header (`totalBytes` stays 0)
+          // - Canvas left file’s metadata null
+          // - metadata did have size, but was 0 or negative (unlikely, but still guarded)
+          const effectiveTotalBytes = Option.getOrElse(getEffectiveTotalBytes(taskAtomValue, update), () => 0)
+
+          const ratio = Math.min(update.bytesWritten / effectiveTotalBytes, 1)
+
+          const nextStatus =
+            taskAtomValue.status === "FAILED"
+              ? "FAILED"
+              : ratio >= 1
+                ? "DONE"
+                : "DOWNLOADING"
+
           yield* Atom.set(downloadTaskAtom(update.fileId), {
-            ...task,
+            ...taskAtomValue,
             status: nextStatus,
-            progress: nextProgress,
+            progress: Option.some(ratio * 100),
             bytesWritten: update.bytesWritten,
-            totalBytes: nextTotalBytes
+            totalBytes: Option.some(effectiveTotalBytes)
           })
         })
     ).pipe(
