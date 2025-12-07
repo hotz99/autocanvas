@@ -16,10 +16,7 @@ import {
   selectAllStateAtom,
   selectedFileIdsAtom
 } from "../../state/filePreview"
-
-export interface DownloadRequest {
-  readonly files: ReadonlyArray<{ readonly file: FileNode; readonly finalName: string }>
-}
+import { DownloadRequest } from "../../downloads/types"
 
 interface FilePreviewProps {
   readonly course: Course

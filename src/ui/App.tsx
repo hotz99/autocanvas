@@ -1,4 +1,5 @@
 import React from "react"
+import { Option } from "effect"
 import { useAtom } from "@effect-atom/atom-react"
 import { Box, Text } from "ink"
 import { CourseList } from "./CourseList"
@@ -15,18 +16,19 @@ export const App: React.FC = () => {
       <Box marginBottom={1}>
         <Text bold color="cyan">Canvas Course Downloader</Text>
       </Box>
+      {/* TODO type `stage` with `Schema.Union` and use `Match.tag` below */}
       {stage === "LOGIN" && (
         <Login onLogin={() => setStage("COURSE_LIST")} />
       )}
       {stage === "COURSE_LIST" && (
         <CourseList onSelectCourse={(course) => {
-          setActiveCourse(course)
+          setActiveCourse(Option.some(course))
           setStage("COURSE_MANAGER")
         }} />
       )}
-      {stage === "COURSE_MANAGER" && activeCourse && (
+      {stage === "COURSE_MANAGER" && Option.isSome(activeCourse) && (
         <CourseManager
-          course={activeCourse}
+          course={activeCourse.value}
           onBack={() => setStage("COURSE_LIST")}
         />
       )}

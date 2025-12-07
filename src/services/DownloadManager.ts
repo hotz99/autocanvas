@@ -24,10 +24,10 @@ class DownloadError extends Data.TaggedError("DownloadError")<{ message: string 
 export class DownloadManager extends Context.Tag("DownloadManager")<
   DownloadManager,
   {
-    readonly downloadFiles: (
+    readonly downloadFiles: <R>(
       tasks: DownloadTask[],
-      onProgress: (update: ProgressUpdate) => Effect.Effect<void>
-    ) => Effect.Effect<DownloadTask[], DownloadError>
+      onProgress: (update: ProgressUpdate) => Effect.Effect<void, never, R>
+    ) => Effect.Effect<DownloadTask[], DownloadError, R>
   }
 >() { }
 
@@ -41,9 +41,9 @@ export const DownloadManagerLive = Layer.effect(
     const pathService = yield* Path.Path
     const retrySchedule = Schedule.exponential("150 millis")
 
-    const downloadSingle = (
+    const downloadSingle = <R>(
       task: DownloadTask,
-      onProgress: (update: ProgressUpdate) => Effect.Effect<void>
+      onProgress: (update: ProgressUpdate) => Effect.Effect<void, never, R>
     ) => {
       const effect = Effect.gen(function* () {
         const dir = pathService.dirname(task.destinationPath)
@@ -74,9 +74,9 @@ export const DownloadManagerLive = Layer.effect(
     }
 
 
-    const downloadFiles = (
+    const downloadFiles = <R>(
       tasks: DownloadTask[],
-      onProgress: (update: ProgressUpdate) => Effect.Effect<void>
+      onProgress: (update: ProgressUpdate) => Effect.Effect<void, never, R>
     ) =>
       Effect.forEach(tasks, (task) => downloadSingle(task, onProgress), { concurrency: NUM_CONCURRENT_DOWNLOADS })
 
