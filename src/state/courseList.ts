@@ -2,7 +2,7 @@ import { Atom, Result } from "@effect-atom/atom-react"
 import { Chunk, Data, Effect, Stream } from "effect"
 import { Course } from "../domain/Canvas"
 import { CanvasClient } from "../services/CanvasClient"
-import { runtime } from "./runtime"
+import { runtimeAtom } from "./runtime"
 
 export interface AcademicYearPredicate {
   readonly label: string
@@ -58,13 +58,21 @@ class LoadCoursesError extends Data.TaggedError("LoadCoursesError")<{
 }> { }
 
 
-export const coursesResultAtom = runtime.atom((get) => {
+// `Context` is both callable and has a `get` method:
+//   <A>(atom: Atom<A>): A        // direct invocation
+//   get<A>(atom: Atom<A>): A     // method form
+// `get` passed here is a runtime accessor that can be called as `get(atom)` or `get.get(atom)`, both yielding the current value
+// `get` itself is not a closure; the surrounding function `closureFn`is, because it captures external bindings
+// `get` is injected by `runtime.atom` at construction time
+const closureFn = (get: Atom.Context) => {
+  // use accessor function `get()` to synchronously read another atom’s current value
   const academicYear = get(academicYearAtom)
 
   const loadCourses =
     Effect.gen(function* () {
       const canvasClient = yield* CanvasClient
 
+      // network request, streaming, filtering, collecting
       return yield* canvasClient.getCourses.pipe(
         Stream.filter(c => matchesAcademicYear(c, academicYear)),
         Stream.runCollect,
@@ -79,4 +87,8 @@ export const coursesResultAtom = runtime.atom((get) => {
     )
 
   return loadCourses
-}).pipe(Atom.keepAlive)
+
+}
+
+// `keepAlive` ensures atom persists even without subscribers
+export const coursesResultAtom = runtimeAtom.atom(closureFn).pipe(Atom.keepAlive)

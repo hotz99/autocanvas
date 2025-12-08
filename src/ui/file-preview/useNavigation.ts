@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue } from "@effect-atom/atom-react"
 import { useInput } from "ink"
-import { RenderableRow } from "../../filePreview/types"
+import { RenderableRow } from "../../state/filePreview"
 import {
   clampFocusedIndexAtom,
   focusedIndexAtoms,

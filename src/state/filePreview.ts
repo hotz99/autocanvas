@@ -1,32 +1,179 @@
 import { Atom, Result } from "@effect-atom/atom-react"
 import { Cause, Chunk, Effect, Option, Stream } from "effect"
-import { Module } from "../domain/Canvas"
+import { File as CanvasFile, Module, ModuleItem } from "../domain/Canvas"
 import { CanvasClient } from "../services/CanvasClient"
-import { buildTree, collectModuleFileItems } from "../filePreview/buildTree"
-import { FileMetadataResult, ModuleNode, RenderableRow } from "../filePreview/types"
-import { runtime } from "./runtime"
+import { runtimeAtom } from "./runtime"
 
-export const renameMapAtom = Atom.family((courseId: number): Atom.Writable<Record<number, string>, Record<number, string>> =>
-  Atom.make<Record<number, string>>({})
-)
-export const selectedFileIdsAtom = Atom.family((courseId: number): Atom.Writable<Set<number>, Set<number>> =>
-  Atom.make<Set<number>>(new Set<number>())
-)
-export const expandedModulesAtom = Atom.family((courseId: number): Atom.Writable<Record<number, boolean>, Record<number, boolean>> =>
-  Atom.make<Record<number, boolean>>({})
-)
-export const editingFileIdAtom = Atom.family((courseId: number): Atom.Writable<number | null, number | null> =>
-  Atom.make<number | null>(null)
-)
-export const renameDraftAtom = Atom.family((courseId: number): Atom.Writable<string, string> =>
-  Atom.make("")
-)
-export const initializedAtom = Atom.family((courseId: number): Atom.Writable<boolean, boolean> =>
-  Atom.make(false)
-)
-export const focusedIndexAtoms = Atom.family((courseId: number): Atom.Writable<number, number> =>
-  Atom.make(0)
-)
+// ============================================================================
+// TYPES
+// ============================================================================
+
+export interface ModuleFileItem {
+  readonly module: Module
+  readonly title: string
+  readonly fileId: number
+}
+
+export interface FileMetadataResult {
+  readonly moduleId: number
+  readonly fileId: number
+  readonly moduleName: string
+  readonly metadata: Option.Option<CanvasFile>
+  readonly status: "ready" | "error"
+  readonly error: Option.Option<string>
+}
+
+export interface FileNode {
+  readonly moduleId: number
+  readonly moduleName: string
+  readonly id: number
+  readonly originalName: string
+  readonly url: Option.Option<string>
+  readonly size: Option.Option<number>
+  readonly status: "ready" | "error"
+  readonly error: Option.Option<string>
+}
+
+export interface ModuleNode {
+  readonly id: number
+  readonly name: string
+  readonly files: ReadonlyArray<FileNode>
+}
+
+export interface RenderableModuleRow {
+  readonly kind: "module"
+  readonly moduleId: number
+  readonly label: string
+  readonly depth: number
+  readonly expanded: boolean
+}
+
+export interface RenderableFileRow {
+  readonly kind: "file"
+  readonly moduleId: number
+  readonly fileId: number
+  readonly depth: number
+}
+
+export interface RenderableSelectAllRow {
+  readonly kind: "selectAll"
+}
+
+export type RenderableRow = RenderableModuleRow | RenderableFileRow | RenderableSelectAllRow
+
+export interface FilePreviewReadyState {
+  readonly status: "ready"
+  readonly modules: ReadonlyArray<ModuleNode>
+}
+
+export interface FilePreviewLoadingState {
+  readonly status: "loading"
+}
+
+export interface FilePreviewErrorState {
+  readonly status: "error"
+  readonly message: string
+}
+
+export type FilePreviewDataState =
+  | FilePreviewReadyState
+  | FilePreviewLoadingState
+  | FilePreviewErrorState
+
+export interface SelectAllState {
+  readonly checked: boolean
+  readonly indeterminate: boolean
+}
+
+// ============================================================================
+// HELPERS
+// ============================================================================
+
+const isFileItem = (item: ModuleItem): item is ModuleItem & { readonly content_id: number } =>
+  item.type === "File" && typeof item.content_id === "number"
+
+export const collectModuleFileItems = (modules: ReadonlyArray<Module>): ReadonlyArray<ModuleFileItem> => {
+  const items: ModuleFileItem[] = []
+
+  for (const module of modules) {
+    const moduleItems = module.items ?? []
+    for (const item of moduleItems) {
+      if (isFileItem(item)) {
+        items.push({
+          module,
+          title: item.title,
+          fileId: item.content_id
+        })
+      }
+    }
+  }
+
+  return items
+}
+
+const toOption = <T>(value: T | null | undefined): Option.Option<T> =>
+  value == null ? Option.none() : Option.some(value)
+
+const toFileNode = (file: FileMetadataResult | undefined, fallback: ModuleFileItem): FileNode => {
+  const metadataOption = file?.metadata ?? Option.none<CanvasFile>()
+
+  if (!file || file.status === "error" || Option.isNone(metadataOption)) {
+    const metadata = Option.match(metadataOption, {
+      onNone: () => undefined,
+      onSome: (value) => value
+    })
+
+    return {
+      moduleId: fallback.module.id,
+      moduleName: fallback.module.name,
+      id: fallback.fileId,
+      originalName: metadata?.display_name ?? fallback.title ?? `File ${fallback.fileId}`,
+      url: toOption(metadata?.url),
+      size: typeof metadata?.size === "number" ? Option.some(metadata.size) : Option.none(),
+      status: "error",
+      error: file?.error ?? Option.some("Unable to load file metadata")
+    }
+  }
+
+  const metadata = metadataOption.value
+
+  return {
+    moduleId: fallback.module.id,
+    moduleName: fallback.module.name,
+    id: file.fileId,
+    originalName: metadata.display_name,
+    url: toOption(metadata.url),
+    size: typeof metadata.size === "number" ? Option.some(metadata.size) : Option.none(),
+    status: "ready",
+    error: Option.none()
+  }
+}
+
+export const buildTree = (modules: ReadonlyArray<Module>, metadata: ReadonlyArray<FileMetadataResult>): ReadonlyArray<ModuleNode> => {
+  const metadataByFileId = new Map<number, FileMetadataResult>()
+  for (const entry of metadata) {
+    metadataByFileId.set(entry.fileId, entry)
+  }
+
+  return modules
+    .map((module) => {
+      const moduleItems: ReadonlyArray<ModuleItem> = module.items ?? []
+      const files = moduleItems
+        .filter(isFileItem)
+        .map((item) => {
+          const fallback: ModuleFileItem = { module, title: item.title, fileId: item.content_id }
+          const fileNode = toFileNode(metadataByFileId.get(item.content_id), fallback)
+          return fileNode
+        })
+
+      return {
+        id: module.id,
+        name: module.name,
+        files
+      }
+    })
+    .filter((node) => node.files.length > 0)
+}
 
 const renderableRowsBase: ReadonlyArray<RenderableRow> = [{ kind: "selectAll" }]
 
@@ -58,32 +205,47 @@ export const buildRenderableRows = (
   return flattened
 }
 
-export interface FilePreviewReadyState {
-  readonly status: "ready"
-  readonly modules: ReadonlyArray<ModuleNode>
-}
+export const toFilePreviewState = (result: Result.Result<ReadonlyArray<ModuleNode>, unknown>): FilePreviewDataState =>
+  Result.match(result, {
+    onInitial: (): FilePreviewLoadingState => ({ status: "loading" }),
+    onFailure: (failure): FilePreviewErrorState => ({
+      status: "error",
+      message: Cause.pretty(failure.cause)
+    }),
+    onSuccess: (success): FilePreviewReadyState => ({
+      status: "ready",
+      modules: success.value
+    })
+  })
 
-export interface FilePreviewLoadingState {
-  readonly status: "loading"
-}
+// ============================================================================
+// ATOMS
+// ============================================================================
 
-export interface FilePreviewErrorState {
-  readonly status: "error"
-  readonly message: string
-}
-
-export type FilePreviewDataState =
-  | FilePreviewReadyState
-  | FilePreviewLoadingState
-  | FilePreviewErrorState
-
-export interface SelectAllState {
-  readonly checked: boolean
-  readonly indeterminate: boolean
-}
+export const renameMapAtom = Atom.family((courseId: number): Atom.Writable<Record<number, string>, Record<number, string>> =>
+  Atom.make<Record<number, string>>({})
+)
+export const selectedFileIdsAtom = Atom.family((courseId: number): Atom.Writable<Set<number>, Set<number>> =>
+  Atom.make<Set<number>>(new Set<number>())
+)
+export const expandedModulesAtom = Atom.family((courseId: number): Atom.Writable<Record<number, boolean>, Record<number, boolean>> =>
+  Atom.make<Record<number, boolean>>({})
+)
+export const editingFileIdAtom = Atom.family((courseId: number): Atom.Writable<number | null, number | null> =>
+  Atom.make<number | null>(null)
+)
+export const renameDraftAtom = Atom.family((courseId: number): Atom.Writable<string, string> =>
+  Atom.make("")
+)
+export const initializedAtom = Atom.family((courseId: number): Atom.Writable<boolean, boolean> =>
+  Atom.make(false)
+)
+export const focusedIndexAtoms = Atom.family((courseId: number): Atom.Writable<number, number> =>
+  Atom.make(0)
+)
 
 const modulesByCourseAtom = Atom.family((courseId: number) =>
-  runtime.atom(() =>
+  runtimeAtom.atom(() =>
     Effect.gen(function* () {
       const canvasClient = yield* CanvasClient
 
@@ -209,16 +371,3 @@ export const selectAllStateAtom = Atom.family((courseId: number) =>
     return { checked, indeterminate }
   })
 )
-
-export const toFilePreviewState = (result: Result.Result<ReadonlyArray<ModuleNode>, unknown>): FilePreviewDataState =>
-  Result.match(result, {
-    onInitial: (): FilePreviewLoadingState => ({ status: "loading" }),
-    onFailure: (failure): FilePreviewErrorState => ({
-      status: "error",
-      message: Cause.pretty(failure.cause)
-    }),
-    onSuccess: (success): FilePreviewReadyState => ({
-      status: "ready",
-      modules: success.value
-    })
-  })

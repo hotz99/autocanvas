@@ -1,7 +1,7 @@
 import React from "react"
 import { Box, Text } from "ink"
 import chalk from "chalk"
-import { ModuleNode, RenderableRow } from "../../filePreview/types"
+import { ModuleNode, RenderableRow } from "../../state/filePreview"
 import { RenameInput } from "./RenameInput"
 
 interface TreeRendererProps {

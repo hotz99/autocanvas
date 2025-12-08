@@ -5,7 +5,7 @@ import Spinner from "ink-spinner"
 import chalk from "chalk"
 import { Option } from "effect"
 import { Course } from "../domain/Canvas"
-import { FilePreview } from "./FilePreview/FilePreview"
+import { FilePreview } from "./file-preview/FilePreview"
 import { DownloadRequest } from "../downloads/types"
 import {
   downloadFilesAtom,
@@ -16,6 +16,8 @@ import {
   downloadStatsAtom,
   viewStateAtom
 } from "../state/courseManager"
+
+const MAX_UI_PROGRESS_ENTRIES = 20
 
 interface CourseManagerProps {
   readonly course: Course
@@ -87,7 +89,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
           ✓ Downloads finished ({finishedFilesCount}/{totalFilesCount}) — Press Esc to go back.
         </Text>
       )}
-      {taskIds.slice(0, 10).map((fileId) => (
+      {taskIds.slice(0, MAX_UI_PROGRESS_ENTRIES).map((fileId) => (
         <DownloadTaskRow key={fileId} fileId={fileId} />
       ))}
       {failedDownloads.length > 0 && (

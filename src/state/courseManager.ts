@@ -1,8 +1,9 @@
 import { Atom } from "@effect-atom/atom-react"
-import { Option, Effect } from "effect"
+import { Option, Effect, Console } from "effect"
+import * as Clock from "effect/Clock"
 import { DownloadManager, DownloadTask, ProgressUpdate } from "../services/DownloadManager"
 import { DownloadRequest, DownloadRequestFile } from "../downloads/types"
-import { runtime } from "./runtime"
+import { runtimeAtom } from "./runtime"
 
 
 // ============================================================================
@@ -73,6 +74,15 @@ const getEffectiveTotalBytes = (
   )
 }
 
+const computePercent = (entry: DownloadQueueEntry, update: ProgressUpdate): Option.Option<number> =>
+  Option.flatMap(getEffectiveTotalBytes(entry, update), (total) => {
+    if (total <= 0) {
+      return Option.none()
+    }
+    const ratio = Math.min(update.bytesWritten / total, 1)
+    return Option.some(Math.floor(ratio * 100))
+  })
+
 // ============================================================================
 // ATOMS
 // ============================================================================
@@ -93,13 +103,17 @@ const getEffectiveTotalBytes = (
 // we want partitioned error states/channels, keyed by `courseId`
 // ie. `errorAtom(n)` & `errorAtom(n+1)` are separate error channels, each starting at `Option.none`
 
+export const viewStateAtom = Atom.family((courseId: number) => Atom.make<ViewState>("PREVIEW"))
+
 export const errorAtom = Atom.family((courseId: number) =>
   Atom.make<Option.Option<string>>(Option.none())
 )
-export const viewStateAtom = Atom.family((courseId: number) => Atom.make<ViewState>("PREVIEW"))
+
 export const courseTaskIdsAtom = Atom.family((courseId: number) => Atom.make<ReadonlyArray<number>>([]))
+
 export const downloadTaskAtom = Atom.family((fileId: number) =>
   // TODO Option<T> instead ?
+  // `| undefined` results in less verbose UI logic
   Atom.make<DownloadTaskState | undefined>(undefined)
 )
 
@@ -114,12 +128,10 @@ export const failedDownloadsAtom = Atom.family((courseId: number) =>
       if (!task || task.status !== "FAILED") {
         continue
       }
-
       const reason = Option.match(task.error, {
         onNone: () => "Unknown error",
         onSome: (message) => message
       })
-
       failures.push({
         fileId: task.fileId,
         fileName: task.finalName,
@@ -133,36 +145,19 @@ export const failedDownloadsAtom = Atom.family((courseId: number) =>
 export const downloadStatsAtom = Atom.family((courseId: number) =>
   Atom.make((get) => {
     const ids = get(courseTaskIdsAtom(courseId))
-    const finishedFilesCount = ids.reduce((count, fileId) => {
+    const finished = ids.reduce((count, fileId) => {
       const task = get(downloadTaskAtom(fileId))
       return task && task.status === "DONE" ? count + 1 : count
     }, 0)
 
     return {
-      finishedFilesCount,
       totalFilesCount: ids.length,
+      finishedFilesCount: finished
     }
   })
 )
 
-
-// TODO this should be `Schema.make` ctor
-const createTaskState = (
-  courseId: number,
-  courseName: string,
-  entry: DownloadQueueEntry
-): DownloadTaskState => ({
-  ...entry,
-  courseId,
-  destinationPath: buildDestinationPath(courseName, entry.moduleName, entry.finalName),
-  status: "PENDING",
-  progress: Option.some(0),
-  bytesWritten: 0,
-  totalBytes: Option.none(),
-  error: Option.none()
-})
-
-export const downloadFilesAtom = runtime.fn<DownloadFilesArgs>()((args) =>
+export const downloadFilesAtom = runtimeAtom.fn<DownloadFilesArgs>()((args) =>
   Effect.gen(function* () {
     const errorRef = errorAtom(args.courseId)
     const taskIdsRef = courseTaskIdsAtom(args.courseId)
@@ -185,32 +180,27 @@ export const downloadFilesAtom = runtime.fn<DownloadFilesArgs>()((args) =>
 
       taskIds.push(file.id)
 
-      const taskState = createTaskState(args.courseId, args.courseName, queueEntry)
+      const taskState: DownloadTaskState = {
+        ...queueEntry,
+        courseId: args.courseId,
+        destinationPath: buildDestinationPath(args.courseName, queueEntry.moduleName, queueEntry.finalName),
+        status: "PENDING",
+        progress: Option.some(0),
+        bytesWritten: 0,
+        totalBytes: Option.none(),
+        error: Option.none()
+      }
       yield* Atom.set(downloadTaskAtom(file.id), taskState)
 
-      // initially, we wanted to remove this validation by encoding `url` as mandatory in our internal entities
-      // but UI flows/tests rely on `Option.none` to display “missing URL” states
-      const url = Option.getOrElse(file.url, () => "")
-      if (!url) {
-        yield* Atom.set(downloadTaskAtom(file.id), {
-          ...taskState,
-          status: "FAILED",
-          error: Option.some("Missing download URL")
-        })
-        continue
-      }
-
       downloadTasks.push({
-        url,
-        destinationPath: taskState.destinationPath,
-        fileId: file.id
+        fileId: file.id,
+        destinationPath: taskState.destinationPath
       })
     }
 
     yield* Atom.set(taskIdsRef, taskIds)
     yield* Atom.set(errorRef, Option.none())
     // --- END ---
-
 
     // short-circuit when nothing is enqueued after validation
     if (downloadTasks.length === 0) {
@@ -226,37 +216,37 @@ export const downloadFilesAtom = runtime.fn<DownloadFilesArgs>()((args) =>
       downloadTasks,
       // progress callback fn
       // updates each file’s task atom whenever download manager reports progress
-      (update: ProgressUpdate) =>
+      (update) =>
         Effect.gen(function* () {
-          const taskAtomValue = yield* Atom.get(downloadTaskAtom(update.fileId))
+          const task = yield* Atom.get(downloadTaskAtom(update.fileId))
 
           // TODO do we need this check ?
-          if (!taskAtomValue) {
+          if (!task) {
             return
           }
-
-          // below returns `Option.none` when:
-          // - HTTP response lacks a Content-Length header (`totalBytes` stays 0)
-          // - Canvas left file’s metadata null
-          // - metadata did have size, but was 0 or negative (unlikely, but still guarded)
-          const effectiveTotalBytes = Option.getOrElse(getEffectiveTotalBytes(taskAtomValue, update), () => 0)
-
-          const ratio = Math.min(update.bytesWritten / effectiveTotalBytes, 1)
-
-          const nextStatus =
-            taskAtomValue.status === "FAILED"
-              ? "FAILED"
-              : ratio >= 1
-                ? "DONE"
-                : "DOWNLOADING"
+          const totalBytes = getEffectiveTotalBytes(task, update)
+          const percent = computePercent(task, update)
+          const nextProgress = Option.isSome(percent) ? percent : task.progress
+          const nextTotalBytes = Option.isSome(totalBytes) ? totalBytes : task.totalBytes
+          let nextStatus: DownloadTaskStatus = task.status
+          if (nextStatus !== "FAILED") {
+            if (Option.isSome(percent) && percent.value >= 100) {
+              nextStatus = "DONE"
+            } else if (task.status === "PENDING" || task.status === "DOWNLOADING") {
+              nextStatus = "DOWNLOADING"
+            }
+          }
 
           yield* Atom.set(downloadTaskAtom(update.fileId), {
-            ...taskAtomValue,
+            ...task,
             status: nextStatus,
-            progress: Option.some(ratio * 100),
+            progress: nextProgress,
             bytesWritten: update.bytesWritten,
-            totalBytes: Option.some(effectiveTotalBytes)
+            totalBytes: nextTotalBytes
           })
+
+          yield* Console.log("sleeping")
+          yield* Clock.sleep("1000 millis")
         })
     ).pipe(
       Effect.matchEffect({

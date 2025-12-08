@@ -33,13 +33,11 @@ export const CourseList: React.FC<CourseListProps> = ({ onSelectCourse }) => {
         return <Text>No courses found.</Text>
       }
 
-      type CourseItem = {
+      const courseItems: {
         label: string
         value: Course
         key: string
-      }
-
-      const courseItems: CourseItem[] = successResult.value.map((course) => ({
+      }[] = successResult.value.map((course) => ({
         label: `[${course.id}] ${course.name} (${course.term?.name ?? "No Term"})`,
         value: course,
         key: course.id.toString()
