@@ -2,18 +2,16 @@ import React from "react"
 import { Box, Text, useStdout } from "ink"
 import SelectInput from "ink-select-input"
 import Spinner from "ink-spinner"
-import { Result, useAtomValue } from "@effect-atom/atom-react"
+import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Course } from "../domain/Canvas"
 import { Cause } from "effect"
-import { academicYearAtom, coursesResultAtom } from "../state/courseList"
+import { academicYearAtom, coursesResultAtom } from "../state/CourseList"
+import { selectCourseAtomFn } from "../state/App"
 
-interface CourseListProps {
-  onSelectCourse: (course: Course) => void
-}
-
-export const CourseList: React.FC<CourseListProps> = ({ onSelectCourse }) => {
+export const CourseList: React.FC = () => {
   const academicYear = useAtomValue(academicYearAtom)
   const coursesResult = useAtomValue(coursesResultAtom)
+  const selectCourse = useAtomSet(selectCourseAtomFn)
   const { stdout } = useStdout()
 
   const terminalHeight = stdout?.rows ?? 24
@@ -27,17 +25,13 @@ export const CourseList: React.FC<CourseListProps> = ({ onSelectCourse }) => {
         </Text>
       </Box>
     ),
-    onFailure: (errorResult) => <Text color="red">Error loading courses: {Cause.pretty(errorResult.cause)}</Text>,
-    onSuccess: (successResult) => {
-      if (successResult.value.length === 0) {
+    onFailure: ({ cause }) => <Text color="red">Error loading courses: {Cause.pretty(cause)}</Text>,
+    onSuccess: ({ value: courses }) => {
+      if (courses.length === 0) {
         return <Text>No courses found.</Text>
       }
 
-      const courseItems: {
-        label: string
-        value: Course
-        key: string
-      }[] = successResult.value.map((course) => ({
+      const courseItems = courses.map((course) => ({
         label: `[${course.id}] ${course.name} (${course.term?.name ?? "No Term"})`,
         value: course,
         key: course.id.toString()
@@ -54,7 +48,7 @@ export const CourseList: React.FC<CourseListProps> = ({ onSelectCourse }) => {
           <SelectInput<Course>
             items={courseItems}
             limit={listLimit}
-            onSelect={(item) => onSelectCourse(item.value)}
+            onSelect={(item) => selectCourse(item.value)}
           />
         </Box>
       )

@@ -6,7 +6,7 @@ import chalk from "chalk"
 import { Option } from "effect"
 import { Course } from "../domain/Canvas"
 import { FilePreview } from "./file-preview/FilePreview"
-import { DownloadRequest } from "../downloads/types"
+import { DownloadRequest } from "../downloads/Types"
 import {
   downloadFilesAtom,
   errorAtom as courseErrorAtom,
@@ -15,13 +15,13 @@ import {
   downloadTaskAtom,
   downloadStatsAtom,
   viewStateAtom
-} from "../state/courseManager"
+} from "../state/CourseManager"
+import { backToCourseListAtomFn } from "../state/App"
 
 const MAX_UI_PROGRESS_ENTRIES = 20
 
 interface CourseManagerProps {
   readonly course: Course
-  readonly onBack: () => void
 }
 
 
@@ -46,23 +46,23 @@ const DownloadTaskRow: React.FC<{ fileId: number }> = ({ fileId }) => {
 }
 
 
-export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) => {
-  const runDownloadFiles = useAtomSet(downloadFilesAtom, { mode: "promise" })
+export const CourseManager: React.FC<CourseManagerProps> = ({ course }) => {
+  const runDownloadFiles = useAtomSet(downloadFilesAtom)
+  const backToCourseListFn = useAtomSet(backToCourseListAtomFn)
   const viewState = useAtomValue(viewStateAtom(course.id))
   const taskIds = useAtomValue(courseTaskIdsAtom(course.id))
   const error = useAtomValue(courseErrorAtom(course.id))
   const { finishedFilesCount, totalFilesCount } = useAtomValue(downloadStatsAtom(course.id))
   const failedDownloads = useAtomValue(failedDownloadsAtom(course.id))
 
+
   useInput((_, key) => {
-    if (viewState !== "PREVIEW" && key.escape) {
-      onBack()
-    }
+    if (key.escape)
+      backToCourseListFn()
   })
 
-  // TODO avoid opaque interface `DownloadRequest` how ?
   const handleDownloadRequest = (request: DownloadRequest) => {
-    void runDownloadFiles({
+    runDownloadFiles({
       courseId: course.id,
       courseName: course.name,
       request
@@ -70,7 +70,7 @@ export const CourseManager: React.FC<CourseManagerProps> = ({ course, onBack }) 
   }
 
   if (viewState === "PREVIEW") {
-    return <FilePreview course={course} onBack={onBack} onRequestDownload={handleDownloadRequest} />
+    return <FilePreview course={course} onBack={() => backToCourseListFn} onRequestDownload={handleDownloadRequest} />
   }
 
   // view for downloads progress

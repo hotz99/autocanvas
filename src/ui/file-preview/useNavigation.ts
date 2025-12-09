@@ -1,11 +1,11 @@
 import { useAtom, useAtomValue } from "@effect-atom/atom-react"
 import { useInput } from "ink"
-import { RenderableRow } from "../../state/filePreview"
+import { RenderableRow } from "../../state/FilePreview"
 import {
   clampFocusedIndexAtom,
   focusedIndexAtoms,
   renderableRowsAtom
-} from "../../state/filePreview"
+} from "../../state/FilePreview"
 
 interface UseNavigationArgs {
   readonly courseId: number

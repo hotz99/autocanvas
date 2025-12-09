@@ -3,9 +3,9 @@ import { Box, Text, useInput } from "ink"
 import chalk from "chalk"
 import { useAtom, useAtomValue } from "@effect-atom/atom-react"
 import { Course } from "../../domain/Canvas"
-import { FileNode } from "../../state/filePreview"
-import { useFilePreviewData } from "./useFilePreviewData"
-import { useNavigation } from "./useNavigation"
+import { FileNode } from "../../state/FilePreview"
+import { useFilePreviewData } from "./UseFilePreviewData"
+import { useNavigation } from "./UseNavigation"
 import { TreeRenderer } from "./TreeRenderer"
 import {
   editingFileIdAtom,
@@ -15,8 +15,8 @@ import {
   renameMapAtom,
   selectAllStateAtom,
   selectedFileIdsAtom
-} from "../../state/filePreview"
-import { DownloadRequest } from "../../downloads/types"
+} from "../../state/FilePreview"
+import { DownloadRequest } from "../../downloads/Types"
 
 interface FilePreviewProps {
   readonly course: Course

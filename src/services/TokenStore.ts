@@ -10,7 +10,7 @@ export class TokenStore extends Context.Tag("TokenStore")<
   }
 >() { }
 
-//  service has no dependencies
+//  below service has no dependencies
 //  but resolving a `Ref` is a side-effect
 //  hence we cannot use `Layer.succeed`
 export const TokenStoreLive = Layer.effect(TokenStore, Effect.gen(function* () {

@@ -1,15 +1,16 @@
 import React from "react"
-import { Option } from "effect"
-import { useAtom } from "@effect-atom/atom-react"
-import { Box, Text } from "ink"
+import { Console, Effect, Option } from "effect"
+import { Atom, useAtom, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
+import { Box, Text, useInput } from "ink"
 import { CourseList } from "./CourseList"
 import { CourseManager } from "./CourseManager"
 import { Login } from "./Login"
-import { activeCourseAtom, stageAtom } from "../state/app"
+import { activeCourseAtom, stageAtom } from "../state/App"
+
 
 export const App: React.FC = () => {
-  const [stage, setStage] = useAtom(stageAtom)
-  const [activeCourse, setActiveCourse] = useAtom(activeCourseAtom)
+  const stage = useAtomValue(stageAtom)
+  const activeCourse = useAtomValue(activeCourseAtom)
 
   return (
     <Box flexDirection="column">
@@ -18,19 +19,13 @@ export const App: React.FC = () => {
       </Box>
       {/* TODO type `stage` with `Schema.Union` and use `Match.tag` below */}
       {stage === "LOGIN" && (
-        <Login onLogin={() => setStage("COURSE_LIST")} />
+        <Login />
       )}
       {stage === "COURSE_LIST" && (
-        <CourseList onSelectCourse={(course) => {
-          setActiveCourse(Option.some(course))
-          setStage("COURSE_MANAGER")
-        }} />
+        <CourseList />
       )}
       {stage === "COURSE_MANAGER" && Option.isSome(activeCourse) && (
-        <CourseManager
-          course={activeCourse.value}
-          onBack={() => setStage("COURSE_LIST")}
-        />
+        <CourseManager course={activeCourse.value} />
       )}
     </Box>
   )

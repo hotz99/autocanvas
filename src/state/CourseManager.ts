@@ -2,8 +2,8 @@ import { Atom } from "@effect-atom/atom-react"
 import { Option, Effect, Console } from "effect"
 import * as Clock from "effect/Clock"
 import { DownloadManager, DownloadTask, ProgressUpdate } from "../services/DownloadManager"
-import { DownloadRequest, DownloadRequestFile } from "../downloads/types"
-import { runtimeAtom } from "./runtime"
+import { DownloadRequest, DownloadRequestFile } from "../downloads/Types"
+import { runtimeAtom } from "./Runtime"
 
 
 // ============================================================================
@@ -244,9 +244,6 @@ export const downloadFilesAtom = runtimeAtom.fn<DownloadFilesArgs>()((args) =>
             bytesWritten: update.bytesWritten,
             totalBytes: nextTotalBytes
           })
-
-          yield* Console.log("sleeping")
-          yield* Clock.sleep("1000 millis")
         })
     ).pipe(
       Effect.matchEffect({

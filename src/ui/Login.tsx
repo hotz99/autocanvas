@@ -4,7 +4,6 @@ import { Atom, useAtom, useAtomSet, useAtomValue } from "@effect-atom/atom-react
 import { Box, Text, useInput } from "ink";
 import TextInput from "ink-text-input";
 import {
-  DEFAULT_BASE_CANVAS_URL,
   baseUrlAtom,
   clampLoginFocusAtom,
   errorAtom,
@@ -12,19 +11,19 @@ import {
   hydrateConfigAtom,
   loginRowsAtom,
   loadingAtom,
-  submitLoginAtom,
+  submitLoginAtomFn,
   tokenAtom,
-} from "../state/login";
-import { createUserAtom } from "./AtomTest";
-import { logAtom } from "../state/runtime";
+} from "../state/Login";
+import { BASE_URL } from "../domain/Config";
 
-interface LoginProps {
-  onLogin: () => void;
-}
+const BASE_URL_PLACEHOLDER = BASE_URL
 
-export const Login: React.FC<LoginProps> = ({ onLogin }) => {
+export const Login: React.FC = () => {
 
   const [baseUrl, setBaseUrl] = useAtom(baseUrlAtom);
+  // reactive expression evaluated on each render; atom changes trigger re-render, keeping this value current
+  const textInputUrl = Option.getOrElse(baseUrl, () => BASE_URL_PLACEHOLDER)
+
   const [tokenOption, setTokenOption] = useAtom(tokenAtom);
   const [focusIndex, setFocusIndex] = useAtom(focusIndexAtom);
   const [loading] = useAtom(loadingAtom);
@@ -54,23 +53,20 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
         ? "Saving..."
         : "[ Submit ]";
 
-  const submitLogin = useAtomSet(submitLoginAtom, { mode: "promise" });
+  const submitLogin = useAtomSet(submitLoginAtomFn);
 
   const handleSubmit = () => {
     if (loading) return;
 
-    // TODO use effect errors here ?
-    // TODO submitLogin() errors: config not found
-    // when/where should we call configService.create() ?
+    // NOTE: The atom runtime executes effectful bodies through scheduled fibers rather than inline evaluation. 
+    // A fiber is created and progressed cooperatively. Invocation of the atom function enqueues that fiber
+    // and returns a unit signal to the caller immediately. The fiber then advances through yielded segments, 
+    // committing state transitions as those segments complete. That separation—call returns, fiber continues—defines the asynchronous boundary.
+
+    // `submitLogin()` triggers async login flow, UI reacts via atom-state
+    // it initiates an effect and returns before its work completes;
+    // "async" refers to that separation between invocation time and completion time
     submitLogin()
-      .then((result) => {
-        if (result) {
-          onLogin();
-        }
-      })
-      .catch((err) => {
-        console.log(err);
-      });
   };
 
   useInput((_, key) => {
@@ -109,10 +105,10 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
             {"Base URL: "}
           </Text>
           <TextInput
-            value={baseUrl}
-            onChange={setBaseUrl}
+            value={textInputUrl}
+            onChange={(newUrl) => setBaseUrl(Option.some(newUrl))}
             focus={focusIndex === safeBaseUrlIndex}
-            placeholder={DEFAULT_BASE_CANVAS_URL}
+            placeholder={textInputUrl}
           />
         </Box>
         <Box>

@@ -2,7 +2,7 @@ import { Atom, Result } from "@effect-atom/atom-react"
 import { Chunk, Data, Effect, Stream } from "effect"
 import { Course } from "../domain/Canvas"
 import { CanvasClient } from "../services/CanvasClient"
-import { runtimeAtom } from "./runtime"
+import { runtimeAtom } from "./Runtime"
 
 export interface AcademicYearPredicate {
   readonly label: string
@@ -73,10 +73,10 @@ const closureFn = (get: Atom.Context) => {
       const canvasClient = yield* CanvasClient
 
       // network request, streaming, filtering, collecting
-      return yield* canvasClient.getCourses.pipe(
+      return yield* canvasClient.listCourses.pipe(
         Stream.filter(c => matchesAcademicYear(c, academicYear)),
         Stream.runCollect,
-        Effect.map(chunk => Chunk.toReadonlyArray(chunk))
+        Effect.map(Chunk.toReadonlyArray)
       )
     }).pipe(
       Effect.mapError((e) =>

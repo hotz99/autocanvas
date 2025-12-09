@@ -2,7 +2,7 @@ import { Atom } from "@effect-atom/atom-react"
 import { BunContext, BunFileSystem, BunPath } from "@effect/platform-bun"
 import { Config, Console, Effect, Layer, Logger, LogLevel, Option } from "effect"
 import { CanvasClient, CanvasClientLive } from "../services/CanvasClient"
-import { ConfigService, ConfigServiceLive, OurConfigError } from "../services/ConfigService"
+import { ConfigService, ConfigServiceLive } from "../services/ConfigService"
 import { DownloadManagerLive } from "../services/DownloadManager"
 import { TokenStore, TokenStoreLive } from "../services/TokenStore"
 import { FetchHttpClient } from "@effect/platform"
@@ -37,11 +37,3 @@ export const servicesLayer = Layer.provide(
 export const runtimeAtom = Atom.runtime(servicesLayer.pipe(Layer.tapError((err) =>
   Console.log(`layer acquisition failed with:\n${err}`)
 )))
-
-
-export const logAtom = runtimeAtom.fn(
-  Effect.fnUntraced(function* (arg: number) {
-    yield* Console.log("sjsjsjhgot arg", arg)
-  }),
-)
-

@@ -1,4 +1,4 @@
-import { Console, Context, Effect, Layer, Schedule, Data } from "effect"
+import { Context, Effect, Layer, Schedule, Data, Ref } from "effect"
 import { FileSystem, Path } from "@effect/platform"
 import { Stream } from "effect"
 import { CanvasClient } from "./CanvasClient"
@@ -10,11 +10,16 @@ export interface DownloadTask {
   destinationPath: string
 }
 
-// downloadFilesAtom propagates this to UI via update callback fn (a param of downloadFiles service method)
 export interface ProgressUpdate {
   fileId: number
   bytesWritten: number
   totalBytes: number
+}
+
+export interface DownloadOutcome {
+  fileId: number
+  destinationPath: string
+  bytesWritten: number
 }
 
 class DownloadError extends Data.TaggedError("DownloadError")<{ message: string }> { }
@@ -46,16 +51,25 @@ export const DownloadManagerLive = Layer.effect(
           const dir = pathService.dirname(task.destinationPath)
           yield* fs.makeDirectory(dir, { recursive: true })
 
-          // TODO onProgress is passed 3 times; not sure if we should avoid this
-          // but streaming capability should belong in CanvasClient, not DownloadManager, hence this setup
-          yield* canvasClient.streamFile(
-            task.fileId,
-            (progress) => onProgress({
-              fileId: task.fileId,
-              bytesWritten: progress.bytesWritten,
-              totalBytes: progress.totalBytes
-            })
-          ).pipe(
+          const fileMeta = yield* canvasClient.getFileMeta(task.fileId).pipe(
+            Effect.catchAll(() => Effect.succeed(null))
+          )
+
+          const bytesWrittenRef = yield* Ref.make(0)
+          const totalBytes = fileMeta?.size ?? 0
+
+          yield* canvasClient.fetchFileBytes(task.fileId).pipe(
+            Stream.tap(chunk =>
+              Effect.gen(function* () {
+                yield* Ref.update(bytesWrittenRef, (n) => n + chunk.length)
+                const bytesWritten = yield* Ref.get(bytesWrittenRef)
+                yield* onProgress({
+                  fileId: task.fileId,
+                  bytesWritten,
+                  totalBytes
+                })
+              })
+            ),
             Stream.run(fs.sink(task.destinationPath))
           )
         }).pipe(
@@ -72,3 +86,4 @@ export const DownloadManagerLive = Layer.effect(
     }
   })
 )
+

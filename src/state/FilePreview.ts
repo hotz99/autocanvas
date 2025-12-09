@@ -2,7 +2,7 @@ import { Atom, Result } from "@effect-atom/atom-react"
 import { Cause, Chunk, Effect, Option, Stream } from "effect"
 import { File as CanvasFile, Module, ModuleItem } from "../domain/Canvas"
 import { CanvasClient } from "../services/CanvasClient"
-import { runtimeAtom } from "./runtime"
+import { runtimeAtom } from "./Runtime"
 
 // ============================================================================
 // TYPES
@@ -249,7 +249,7 @@ const modulesByCourseAtom = Atom.family((courseId: number) =>
     Effect.gen(function* () {
       const canvasClient = yield* CanvasClient
 
-      const modulesChunk = yield* canvasClient.getModules(courseId).pipe(Stream.runCollect)
+      const modulesChunk = yield* canvasClient.listModules(courseId).pipe(Stream.runCollect)
       const modules = Chunk.toReadonlyArray(modulesChunk) as ReadonlyArray<Module>
       const items = collectModuleFileItems(modules)
 
@@ -260,7 +260,7 @@ const modulesByCourseAtom = Atom.family((courseId: number) =>
       const metadata = yield* Effect.forEach(
         items,
         (item) =>
-          canvasClient.getFile(item.fileId).pipe(
+          canvasClient.getFileMeta(item.fileId).pipe(
             Effect.map((file): FileMetadataResult => ({
               moduleId: item.module.id,
               moduleName: item.module.name,
